@@ -75,3 +75,12 @@ def test_service_catalog_and_job_notes_are_isolated():
         assert c.get(f'/api/jobs/{job}/notes',headers=b).status_code==404
         assert c.post(f'/api/jobs/{job}/notes',headers=b,json={'body':'Intruder'}).status_code==404
         assert c.get('/api/activity',headers=a).status_code==200
+
+
+def test_logout_revokes_only_this_session():
+    with TestClient(app) as c:
+        first = register(c, 'logout@example.test', 'Session Test')
+        second = c.post('/api/login', json={'email':'logout@example.test','password':'LongPassword123!'}).json()['token']
+        assert c.post('/api/logout', headers=first).is_success
+        assert c.get('/api/me', headers=first).status_code == 401
+        assert c.get('/api/me', headers={'Authorization':'Bearer '+second}).is_success

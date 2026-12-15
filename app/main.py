@@ -42,6 +42,8 @@ def init_db():
     with db() as c:
         c.executescript('''
         PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS revoked_sessions(signature TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS revoked_expiry ON revoked_sessions(expires);
         CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('owner','dispatcher','technician')), active INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), name TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -78,7 +80,7 @@ def check_password(pw: str, stored: str) -> bool:
         return False
 
 def token_for(user_id: int, company_id: int) -> str:
-    payload = {"uid": user_id, "cid": company_id, "exp": int(time.time()) + 60 * 60 * 24 * 7}
+    payload = {"nonce": secrets.token_hex(16), "uid": user_id, "cid": company_id, "exp": int(time.time()) + 60 * 60 * 24 * 7}
     raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
     sig = hmac.new(SECRET.encode(), raw.encode(), hashlib.sha256).hexdigest()
     return f"{raw}.{sig}"
@@ -93,11 +95,15 @@ def auth(request: Request):
         if not hmac.compare_digest(valid, sig):
             raise ValueError()
         payload = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
-        if payload["exp"] < time.time():
+        if payload["exp"] <= time.time():
             raise ValueError()
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
         raise HTTPException(401, "Session expired")
     with db() as c:
+        if c.execute("SELECT 1 FROM revoked_sessions WHERE signature=?", (sig,)).fetchone():
+            raise HTTPException(401, "Signed out")
+        request.state.session_signature = sig
+        request.state.session_expiry = payload["exp"]
         row = c.execute("SELECT id,company_id,name,email,role FROM users WHERE id=? AND company_id=? AND active=1", (payload["uid"], payload["cid"])).fetchone()
     if not row:
         raise HTTPException(401, "Account not found")
@@ -162,6 +168,15 @@ def login(data: Login):
     if not row or not check_password(data.password, row["password_hash"]):
         raise HTTPException(401, "Invalid email or password")
     return {"token": token_for(row["id"],row["company_id"])}
+
+@app.post("/api/logout")
+def logout(request: Request, user=Depends(auth)):
+    with db() as c:
+        c.execute("DELETE FROM revoked_sessions WHERE expires<=?", (int(time.time()),))
+        c.execute("INSERT OR IGNORE INTO revoked_sessions VALUES (?,?)",
+                  (request.state.session_signature, request.state.session_expiry))
+    return {"ok": True}
+
 
 @app.get("/api/me")
 def me(u=Depends(auth)):
