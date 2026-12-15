@@ -42,6 +42,8 @@ def init_db():
     with db() as c:
         c.executescript('''
         PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS login_windows(bucket TEXT PRIMARY KEY, window INTEGER NOT NULL, hits INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS login_windows_age ON login_windows(window);
         CREATE TABLE IF NOT EXISTS revoked_sessions(signature TEXT PRIMARY KEY, expires INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS revoked_expiry ON revoked_sessions(expires);
         CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -142,12 +144,36 @@ class Register(BaseModel):
     email: str = Field(min_length=5, max_length=200)
     password: str = Field(min_length=10, max_length=200)
 
+def reserve_attempt(address, purpose, secret, limit):
+    # Fixed one-minute windows shared across workers. Persist only keyed digests.
+    now = int(time.time())
+    window = now // 60
+    bucket = hmac.digest(secret.encode(), (purpose + ":" + address).encode(), "sha256").hex()
+    with db() as c:
+        c.execute("DELETE FROM login_windows WHERE window < ?", (window,))
+        row = c.execute("""
+            INSERT INTO login_windows VALUES (?, ?, 1)
+            ON CONFLICT(bucket) DO UPDATE SET
+                hits=CASE WHEN window=excluded.window THEN hits+1 ELSE 1 END,
+                window=excluded.window
+            RETURNING hits
+        """, (bucket, window)).fetchone()
+    return 60 - now % 60 if row[0] > limit else 0
+
+
+def check_limit(request: Request, purpose: str, limit: int):
+    retry = reserve_attempt(request.client.host if request.client else "unknown", purpose, SECRET, limit)
+    if retry:
+        raise HTTPException(429, "Too many attempts", headers={"Retry-After": str(retry)})
+
+
 class Login(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=200)
+    password: str = Field(max_length=200)
 
 @app.post("/api/register")
-def register(data: Register):
+def register(data: Register, request: Request):
+    check_limit(request, "register", 10)
     if "@" not in data.email:
         raise HTTPException(422, "Invalid email")
     with db() as c:
@@ -162,7 +188,8 @@ def register(data: Register):
     return {"token": token_for(uid,cid)}
 
 @app.post("/api/login")
-def login(data: Login):
+def login(data: Login, request: Request):
+    check_limit(request, "login", 30)
     with db() as c:
         row = c.execute("SELECT * FROM users WHERE email=? AND active=1", (clean_email(data.email),)).fetchone()
     if not row or not check_password(data.password, row["password_hash"]):

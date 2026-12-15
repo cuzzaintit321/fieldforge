@@ -123,3 +123,7 @@ Run from the repository root on the Docker host. Choose a private backup directo
 ```
 
 Restore only trusted archives. The restore command requires a new directory and checks file hashes, SQLite integrity and foreign keys. It leaves the live deployment alone. Run a separate isolated instance against the recovered directory before switching over. The recovery drill creates a plaintext copy, so protect that directory as carefully as the original data.
+
+## Sign-in limits
+
+Each client address has a fixed one-minute allowance of 30 sign-in attempts and 10 registrations. The server returns HTTP 429 with Retry-After when the allowance is exhausted. Clients behind a common proxy may share this allowance. Apply per-client limits at the trusted proxy as well. SQLite 3.35 or newer is required.

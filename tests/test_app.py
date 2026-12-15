@@ -84,3 +84,17 @@ def test_logout_revokes_only_this_session():
         assert c.post('/api/logout', headers=first).is_success
         assert c.get('/api/me', headers=first).status_code == 401
         assert c.get('/api/me', headers={'Authorization':'Bearer '+second}).is_success
+
+
+def test_attempts_are_scoped_and_expire(monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "limits.db"))
+    main.init_db()
+    from types import SimpleNamespace
+    monkeypatch.setattr(main, "time", SimpleNamespace(time=lambda: 112))
+    assert main.reserve_attempt("local", "login", "test", 1) == 0
+    assert main.reserve_attempt("local", "login", "test", 1) == 8
+    assert main.reserve_attempt("other", "login", "test", 1) == 0
+    assert main.reserve_attempt("local", "register", "test", 1) == 0
+    monkeypatch.setattr(main, "time", SimpleNamespace(time=lambda: 120))
+    assert main.reserve_attempt("local", "login", "test", 1) == 0
