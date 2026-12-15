@@ -106,3 +106,20 @@ For pricing and licensing inquiries, visit [jasonpauledwards.com](https://jasonp
 ## automated validation
 
 [CI workflow](https://github.com/cuzzaintit321/fieldforge/actions/workflows/tests.yml): Python regression tests and Docker build; verify scheduling, dispatch and invoice workflows in the target environment.
+
+## Backup and recovery drill
+
+Run from the repository root on the Docker host. Choose a private backup directory outside the repository. The archive contains sensitive records. Keep it encrypted at rest and transfer a protected copy offsite. Keep configuration secrets separately. Pause document changes during capture. If any required file is missing the command fails.
+
+```sh
+(
+  set -eu
+  umask 077
+  folder=$(mktemp -d "$HOME/fieldforge-backup.XXXXXXXX")
+  docker compose exec -T web python - backup < snapshot.py > "$folder/snapshot.zip"
+  python3 snapshot.py restore "$folder/snapshot.zip" "$folder/recovered"
+  printf 'Verified snapshot in %s\n' "$folder"
+)
+```
+
+Restore only trusted archives. The restore command requires a new directory and checks file hashes, SQLite integrity and foreign keys. It leaves the live deployment alone. Run a separate isolated instance against the recovered directory before switching over. The recovery drill creates a plaintext copy, so protect that directory as carefully as the original data.
