@@ -8,6 +8,18 @@
 
 ---
 
+## Engineering overview
+
+A field-service SaaS MVP built around company-scoped operational records. Its API, browser interface and SQLite persistence support the lifecycle from customer intake to dispatch and invoicing, while tenant separation and authenticated roles are essential design boundaries.
+
+**Source map**
+
+- [`app`](app) — Application and dashboard.
+- [`compose.yaml`](compose.yaml) — Deployment configuration.
+- [`snapshot.py`](snapshot.py) — Database backup and restore.
+- [`docs`](docs) — Architecture and policy.
+- [`tests`](tests) — Regression coverage.
+
 ## Included
 
 - Company registration and 7-day HMAC-signed login sessions (`HttpOnly` + `SameSite=Lax` cookies with double-submit CSRF protection for the browser UI, plus `Authorization: Bearer` support for API clients)
