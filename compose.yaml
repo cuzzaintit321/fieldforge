@@ -5,14 +5,26 @@ services:
     ports:
       - "127.0.0.1:${FIELD_FORGE_PORT:-8125}:8000"
     environment:
+      APP_ENV: ${APP_ENV:-production}
       DATABASE_PATH: /data/fieldforge.db
       APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env before starting}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
     volumes:
       - fieldforge_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 10s
 volumes:
   fieldforge_data:
