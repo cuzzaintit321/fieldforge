@@ -576,6 +576,61 @@ def create_staff(data: StaffIn, u: OwnerUser):
         return {"id": cur.lastrowid}
 
 
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=10, max_length=200)
+
+
+@app.patch("/api/me/password")
+def change_password(data: PasswordChange, u: CurrentUser):
+    with db() as c:
+        row = c.execute(
+            "SELECT password_hash FROM users WHERE id=? AND company_id=? AND active=1",
+            (u["id"], u["company_id"]),
+        ).fetchone()
+        if not row or not check_password(data.current_password, row["password_hash"]):
+            raise HTTPException(400, "Current password is incorrect")
+        c.execute(
+            "UPDATE users SET password_hash=? WHERE id=? AND company_id=?",
+            (hash_password(data.new_password), u["id"], u["company_id"]),
+        )
+    return {"ok": True}
+
+
+class StaffPasswordReset(BaseModel):
+    password: str = Field(min_length=10, max_length=200)
+
+
+@app.patch("/api/staff/{rid}/password")
+def reset_staff_password(rid: int, data: StaffPasswordReset, u: OwnerUser):
+    with db() as c:
+        row = owned(c, "users", rid, u["company_id"])
+        if not row:
+            raise HTTPException(404, "Staff member not found")
+        if row["role"] == "owner":
+            raise HTTPException(400, "Use the account password-change endpoint")
+        c.execute(
+            "UPDATE users SET password_hash=? WHERE id=? AND company_id=?",
+            (hash_password(data.password), rid, u["company_id"]),
+        )
+    return {"ok": True}
+
+
+@app.delete("/api/staff/{rid}")
+def deactivate_staff(rid: int, u: OwnerUser):
+    with db() as c:
+        row = owned(c, "users", rid, u["company_id"])
+        if not row:
+            raise HTTPException(404, "Staff member not found")
+        if row["role"] == "owner":
+            raise HTTPException(400, "The owner account cannot be deactivated")
+        c.execute(
+            "UPDATE users SET active=0 WHERE id=? AND company_id=?",
+            (rid, u["company_id"]),
+        )
+    return {"ok": True}
+
+
 class CustomerIn(BaseModel):
     name: str = Field(min_length=1, max_length=150)
     email: str = Field(default="", max_length=200)

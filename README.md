@@ -106,6 +106,9 @@ For system diagrams, database schema, and security controls, see [docs/ARCHITECT
 | `GET /api/activity` | Owner / Dispatcher | Recent jobs, customers, estimates, and invoices |
 | `GET /api/staff` | Authenticated | List active company staff |
 | `POST /api/staff` | Owner | Create dispatcher or technician account |
+| `PATCH /api/me/password` | Authenticated | Change the current user's password after verifying the current password |
+| `PATCH /api/staff/{id}/password` | Owner | Reset a dispatcher or technician password |
+| `DELETE /api/staff/{id}` | Owner | Deactivate a dispatcher or technician account |
 | `GET /api/customers` | Owner / Dispatcher | Search/list customers (`LIKE` wildcards escaped) |
 | `POST /api/customers`, `PUT /api/customers/{id}` | Owner / Dispatcher | Create or update customer records |
 | `GET /api/jobs` | Authenticated | List company jobs (technicians see assigned jobs only) |
