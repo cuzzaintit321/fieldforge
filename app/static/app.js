@@ -744,8 +744,25 @@ async function renderTeam() {
         el('button', { type: 'button', className: 'primary', onClick: () => staffModal() }, '+ Add team member')
       ),
       table(
-        ['Name', 'Email', 'Role'],
-        staff.map(s => el('tr', {}, el('td', {}, el('strong', {}, s.name)), el('td', {}, s.email), el('td', {}, pill(s.role))))
+        ['Name', 'Email', 'Role', 'Actions'],
+        staff.map(s =>
+          el(
+            'tr',
+            {},
+            el('td', {}, el('strong', {}, s.name)),
+            el('td', {}, s.email),
+            el('td', {}, pill(s.role)),
+            el(
+              'td',
+              {},
+              s.role === 'owner'
+                ? ''
+                : el('div', { className: 'row-actions' },
+                    el('button', { type: 'button', className: 'secondary', onClick: () => resetStaffPasswordModal(s) }, 'Reset password'),
+                    el('button', { type: 'button', className: 'danger', onClick: () => deactivateStaff(s) }, 'Deactivate'))
+            )
+          )
+        )
       )
     ),
     el(
@@ -770,6 +787,24 @@ function staffModal() {
     ],
     data => api('/staff', { method: 'POST', body: JSON.stringify(data) })
   );
+}
+
+function resetStaffPasswordModal(staffMember) {
+  modal(
+    `Reset password — ${staffMember.name}`,
+    [
+      formField('password', 'New temporary password (10+ characters)', 'password', '', true, { minlength: '10' }),
+    ],
+    data => api(`/staff/${staffMember.id}/password`, { method: 'PATCH', body: JSON.stringify(data) })
+  );
+}
+
+async function deactivateStaff(staffMember) {
+  if (!window.confirm(`Deactivate ${staffMember.name}? They will immediately lose account access.`)) {
+    return;
+  }
+  await api(`/staff/${staffMember.id}`, { method: 'DELETE' });
+  await renderTeam();
 }
 
 // V0.2: Calendar, reusable service catalog, and field job notes.

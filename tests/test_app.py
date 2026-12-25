@@ -23,6 +23,8 @@ from app.main import app, parse_cors_origins, resolve_secret
 
 
 def register(client, email, company):
+    with main.db() as c:
+        c.execute("DELETE FROM login_windows")
     r = client.post(
         "/api/register",
         json={"company": company, "name": "Test Owner", "email": email, "password": "LongPassword123!"},
@@ -68,6 +70,79 @@ def test_register_login_and_tenant_isolation():
         assert login.status_code == 200
         assert c.get("/api/me", headers={"Authorization": "Bearer " + login.json()["token"]}).json()["company"] == "Company A"
         assert c.get("/api/me", headers={"Authorization": "Bearer invalid"}).status_code == 401
+
+
+def test_password_change_staff_reset_and_deactivation():
+    with TestClient(app) as c:
+        owner = register(c, "password-owner@example.test", "Password Co")
+        staff = c.post(
+            "/api/staff",
+            headers=owner,
+            json={
+                "name": "Team Member",
+                "email": "team-member@example.test",
+                "password": "InitialPassword123",
+                "role": "dispatcher",
+            },
+        )
+        assert staff.status_code == 201
+        staff_id = staff.json()["id"]
+
+        login = c.post(
+            "/api/login",
+            json={"email": "team-member@example.test", "password": "InitialPassword123"},
+        )
+        assert login.status_code == 200
+        staff_auth = {"Authorization": "Bearer " + login.json()["token"]}
+
+        wrong = c.patch(
+            "/api/me/password",
+            headers=staff_auth,
+            json={"current_password": "wrong-password", "new_password": "NewPassword123"},
+        )
+        assert wrong.status_code == 400
+
+        changed = c.patch(
+            "/api/me/password",
+            headers=staff_auth,
+            json={"current_password": "InitialPassword123", "new_password": "NewPassword123"},
+        )
+        assert changed.status_code == 200
+        assert c.post(
+            "/api/login",
+            json={"email": "team-member@example.test", "password": "InitialPassword123"},
+        ).status_code == 401
+        assert c.post(
+            "/api/login",
+            json={"email": "team-member@example.test", "password": "NewPassword123"},
+        ).status_code == 200
+
+        reset = c.patch(
+            f"/api/staff/{staff_id}/password",
+            headers=owner,
+            json={"password": "ResetPassword123"},
+        )
+        assert reset.status_code == 200
+        assert c.post(
+            "/api/login",
+            json={"email": "team-member@example.test", "password": "ResetPassword123"},
+        ).status_code == 200
+
+        deactivated = c.delete(f"/api/staff/{staff_id}", headers=owner)
+        assert deactivated.status_code == 200
+        assert c.post(
+            "/api/login",
+            json={"email": "team-member@example.test", "password": "ResetPassword123"},
+        ).status_code == 401
+
+        owner_row = c.get("/api/me", headers=owner).json()
+        owner_staff_id = c.get("/api/staff", headers=owner).json()
+        assert owner_row["role"] == "owner"
+        assert all(row["role"] != "owner" or row["id"] == owner_row["id"] for row in owner_staff_id)
+        assert c.delete(
+            f"/api/staff/{owner_row['id']}",
+            headers=owner,
+        ).status_code == 400
 
 
 def test_technician_restrictions():
