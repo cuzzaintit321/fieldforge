@@ -204,6 +204,14 @@ def test_cookie_auth_flags_and_csrf_protection():
             ).status_code
             == 403
         )
+        assert (
+            c.post(
+                "/api/customers",
+                headers={"X-CSRF-Token": csrf_val, "Origin": "http://[::1"},
+                json={"name": "Malformed Origin"},
+            ).status_code
+            == 403
+        )
         ok = c.post(
             "/api/customers",
             headers={"X-CSRF-Token": csrf_val, "Origin": "http://testserver"},

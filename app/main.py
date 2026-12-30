@@ -299,7 +299,10 @@ def _clear_auth_cookies(response: Response, request: Request) -> None:
 
 
 def _origin_matches_request(origin: str, request: Request) -> bool:
-    parsed = urlsplit(origin.strip())
+    try:
+        parsed = urlsplit(origin.strip())
+    except ValueError:
+        return False
     if not parsed.scheme or not parsed.netloc:
         return False
     normalized = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
